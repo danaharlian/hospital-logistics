@@ -7,11 +7,14 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:reset": "prisma migrate reset"
+    "db:reset": "prisma migrate reset",
+    "db:seed": "tsx prisma/seed.ts",
+    "test": "vitest"
   },
   "devDependencies": {
     "@types/pg": "^8.15.6",
-    "prisma": "^7.0.0"
+    "prisma": "^7.0.0",
+    "vitest": "^4.0.13"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.0.0",

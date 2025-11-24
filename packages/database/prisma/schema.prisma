@@ -13,23 +13,50 @@ datasource db {
   provider = "postgresql"
 }
 
+// AUTH & USER MANAGEMENT
+enum UserRole {
+  ADMIN // Admin Gudang
+  STAFF // Staf Ruangan
+  PROCUREMENT // Staf Pengadaan
+  SUPERADMIN // System Admin
+}
+
 model User {
-  id            String    @id
+  id            String    @id @default(cuid())
   name          String
   email         String
-  emailVerified Boolean
+  emailVerified Boolean   @default(false)
   image         String?
-  createdAt     DateTime
-  updatedAt     DateTime
+  role          UserRole
+  isActive      Boolean   @default(true)
   sessions      Session[]
   accounts      Account[]
 
+  // Relations
+  warehouseId  String?
+  warehouse    Warehouse?  @relation(fields: [warehouseId], references: [id])
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id])
+
+  // Activity tracking
+  stockTransactions    StockTransaction[]
+  requisitionsCreated  Requisition[]       @relation("RequisitionCreator")
+  requisitionsApproved Requisition[]       @relation("RequisitionApprover")
+  purchaseRequests     PurchaseRequest[]
+  purchaseOrders       PurchaseOrder[]
+  goodsReceivedNotes   GoodsReceivedNote[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
   @@unique([email])
-  @@map("user")
+  @@index([email])
+  @@index([warehouseId])
+  @@map("users")
 }
 
 model Session {
-  id        String   @id
+  id        String   @id @default(cuid())
   expiresAt DateTime
   token     String
   createdAt DateTime
@@ -44,7 +71,7 @@ model Session {
 }
 
 model Account {
-  id                    String    @id
+  id                    String    @id @default(cuid())
   accountId             String
   providerId            String
   userId                String
@@ -63,7 +90,7 @@ model Account {
 }
 
 model Verification {
-  id         String    @id
+  id         String    @id @default(cuid())
   identifier String
   value      String
   expiresAt  DateTime
@@ -71,4 +98,691 @@ model Verification {
   updatedAt  DateTime?
 
   @@map("verification")
+}
+
+// MASTER DATA
+enum WarehouseType {
+  ATK // Alat Tulis Kantor
+  CETAK // Cetak & Formulir
+  ALAT_IT // Alat IT
+  IPS // Instalasi Pemeliharaan Sarana
+  SANITASI // Sanitasi
+  CSSD // Central Sterile Supply Department
+  LAUNDRY // Laundry
+}
+
+model Warehouse {
+  id          String        @id @default(cuid())
+  code        String
+  name        String
+  type        WarehouseType
+  description String?
+  location    String?
+  isActive    Boolean       @default(true)
+
+  // Relations
+  users            User[]
+  items            Item[]
+  stocks           Stock[]
+  requisitions     Requisition[]
+  purchaseRequests PurchaseRequest[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([code])
+  @@index([code])
+  @@index([type])
+  @@map("warehouses")
+}
+
+model Category {
+  id          String  @id @default(cuid())
+  code        String
+  name        String
+  description String?
+  isActive    Boolean @default(true)
+
+  // Relations
+  items Item[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([code])
+  @@index([code])
+  @@map("categories")
+}
+
+model Unit {
+  id       String  @id @default(cuid())
+  code     String
+  name     String // e.g., "Pcs", "Box", "Rim", "Liter"
+  symbol   String // e.g., "pcs", "box"
+  isActive Boolean @default(true)
+
+  // Relations
+  items Item[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([code])
+  @@index([code])
+  @@map("units")
+}
+
+model Brand {
+  id       String  @id @default(cuid())
+  name     String
+  isActive Boolean @default(true)
+
+  // Relations
+  items Item[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([name])
+  @@map("brands")
+}
+
+model Component {
+  id          String  @id @default(cuid())
+  code        String // e.g., "5.1.80.40.2.0.1.1"
+  name        String // e.g., "Cetak HVS 1F"
+  description String?
+  isActive    Boolean @default(true)
+
+  // Relations
+  items Item[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([code])
+  @@index([code])
+  @@map("components")
+}
+
+model Item {
+  id          String  @id @default(cuid())
+  code        String
+  name        String
+  description String?
+
+  // References
+  categoryId  String
+  category    Category   @relation(fields: [categoryId], references: [id])
+  unitId      String
+  unit        Unit       @relation(fields: [unitId], references: [id])
+  brandId     String?
+  brand       Brand?     @relation(fields: [brandId], references: [id])
+  warehouseId String
+  warehouse   Warehouse  @relation(fields: [warehouseId], references: [id])
+  componentId String? // Only for Cetak/Formulir
+  component   Component? @relation(fields: [componentId], references: [id])
+
+  // Stock management
+  minStock     Int         @default(0)
+  maxStock     Int?
+  reorderPoint Int?
+  stockMethod  StockMethod @default(FIFO)
+
+  // Pricing
+  lastPurchasePrice Decimal? @db.Decimal(15, 2)
+  averagePrice      Decimal? @db.Decimal(15, 2)
+
+  isActive Boolean @default(true)
+
+  // Relations
+  stocks               Stock[]
+  stockTransactions    StockTransaction[]
+  requisitionItems     RequisitionItem[]
+  purchaseRequestItems PRItem[]
+  purchaseOrderItems   POItem[]
+  grnItems             GRNItem[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([code])
+  @@index([code])
+  @@index([warehouseId])
+  @@index([categoryId])
+  @@index([componentId])
+  @@map("items")
+}
+
+enum StockMethod {
+  FIFO // First In First Out
+  LIFO // Last In First Out
+  FEFO // First Expired First Out
+}
+
+model Department {
+  id          String  @id @default(cuid())
+  code        String
+  name        String
+  description String?
+  isActive    Boolean @default(true)
+
+  // Relations
+  users        User[]
+  requisitions Requisition[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([code])
+  @@index([code])
+  @@map("departments")
+}
+
+model Vendor {
+  id            String  @id @default(cuid())
+  code          String  @unique
+  name          String
+  address       String?
+  phone         String?
+  email         String?
+  contactPerson String?
+  isActive      Boolean @default(true)
+
+  // Relations
+  purchaseOrders PurchaseOrder[]
+  invoices       Invoice[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([code])
+  @@map("vendors")
+}
+
+// INVENTORY MANAGEMENT
+model Stock {
+  id          String    @id @default(cuid())
+  itemId      String
+  item        Item      @relation(fields: [itemId], references: [id])
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+
+  quantity Int @default(0)
+
+  // For FEFO tracking
+  batchNumber String?
+  expiryDate  DateTime?
+
+  // Location tracking
+  location String? // e.g., "Rak A-1"
+
+  // Pricing
+  unitPrice Decimal? @db.Decimal(15, 2)
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([itemId, warehouseId, batchNumber])
+  @@index([itemId])
+  @@index([warehouseId])
+  @@index([expiryDate])
+  @@map("stocks")
+}
+
+model StockTransaction {
+  id            String          @id @default(cuid())
+  transactionNo String
+  type          TransactionType
+
+  itemId String
+  item   Item   @relation(fields: [itemId], references: [id])
+
+  quantity   Int
+  unitPrice  Decimal? @db.Decimal(15, 2)
+  totalPrice Decimal? @db.Decimal(15, 2)
+
+  // For FEFO tracking
+  batchNumber String?
+  expiryDate  DateTime?
+
+  // Reference tracking
+  referenceType ReferenceType
+  referenceId   String
+  referenceNo   String?
+
+  // User tracking
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  notes           String?
+  transactionDate DateTime @default(now())
+
+  // Backdate support
+  isBackdated    Boolean @default(false)
+  backdateReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([transactionNo])
+  @@index([itemId])
+  @@index([transactionDate])
+  @@index([referenceType, referenceId])
+  @@map("stock_transactions")
+}
+
+enum TransactionType {
+  IN // Stock masuk
+  OUT // Stock keluar
+  ADJUSTMENT // Penyesuaian
+}
+
+enum ReferenceType {
+  PURCHASE_ORDER
+  REQUISITION
+  MANUAL
+  ADJUSTMENT
+  RETURN
+}
+
+// REQUISITION MANAGEMENT
+model Requisition {
+  id            String @id @default(cuid())
+  requisitionNo String
+
+  // Requestor info
+  requestorId  String
+  requestor    User       @relation("RequisitionCreator", fields: [requestorId], references: [id])
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id])
+
+  // Warehouse
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+
+  // Status
+  status   RequisitionStatus @default(DRAFT)
+  priority Priority          @default(NORMAL)
+
+  // Items
+  items RequisitionItem[]
+
+  // Approval
+  approvedById    String?
+  approvedBy      User?     @relation("RequisitionApprover", fields: [approvedById], references: [id])
+  approvedAt      DateTime?
+  rejectionReason String?
+
+  notes String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([requisitionNo])
+  @@index([requisitionNo])
+  @@index([status])
+  @@index([warehouseId])
+  @@index([departmentId])
+  @@index([createdAt])
+  @@map("requisitions")
+}
+
+model RequisitionItem {
+  id String @id @default(cuid())
+
+  requisitionId String
+  requisition   Requisition @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
+
+  itemId String
+  item   Item   @relation(fields: [itemId], references: [id])
+
+  requestedQty Int
+  approvedQty  Int @default(0)
+  fulfilledQty Int @default(0)
+
+  status          ItemStatus @default(PENDING)
+  rejectionReason String?
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([requisitionId])
+  @@index([itemId])
+  @@map("requisition_items")
+}
+
+enum RequisitionStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  PARTIALLY_FULFILLED
+  FULFILLED
+  CANCELLED
+}
+
+enum ItemStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FULFILLED
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+// PROCUREMENT MANAGEMENT
+model PurchaseRequest {
+  id       String @id @default(cuid())
+  prNumber String
+
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id])
+
+  items PRItem[]
+
+  status   PRStatus @default(DRAFT)
+  priority Priority @default(NORMAL)
+
+  notes String?
+
+  // Conversion tracking
+  convertedToPO Boolean   @default(false)
+  convertedAt   DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([prNumber])
+  @@index([prNumber])
+  @@index([status])
+  @@index([warehouseId])
+  @@map("purchase_requests")
+}
+
+model PRItem {
+  id String @id @default(cuid())
+
+  prId String
+  pr   PurchaseRequest @relation(fields: [prId], references: [id], onDelete: Cascade)
+
+  itemId String
+  item   Item   @relation(fields: [itemId], references: [id])
+
+  requestedQty   Int
+  estimatedPrice Decimal? @db.Decimal(15, 2)
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([prId])
+  @@index([itemId])
+  @@map("pr_items")
+}
+
+enum PRStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CONVERTED
+}
+
+model PurchaseOrder {
+  id       String @id @default(cuid())
+  poNumber String
+
+  // Reference to PR (optional)
+  prId String?
+
+  vendorId String
+  vendor   Vendor @relation(fields: [vendorId], references: [id])
+
+  items POItem[]
+
+  subtotal       Decimal @db.Decimal(15, 2)
+  taxAmount      Decimal @default(0) @db.Decimal(15, 2)
+  discountAmount Decimal @default(0) @db.Decimal(15, 2)
+  totalAmount    Decimal @db.Decimal(15, 2)
+
+  status POStatus @default(DRAFT)
+
+  // Delivery
+  expectedDeliveryDate DateTime?
+  actualDeliveryDate   DateTime?
+  deliveryAddress      String?
+
+  // Payment terms
+  paymentTerms String?
+  dueDate      DateTime?
+
+  // Document
+  documentUrl String?
+
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id])
+
+  // Relations
+  goodsReceivedNotes GoodsReceivedNote[]
+  invoices           Invoice[]
+
+  notes String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([poNumber])
+  @@index([poNumber])
+  @@index([status])
+  @@index([vendorId])
+  @@map("purchase_orders")
+}
+
+model POItem {
+  id String @id @default(cuid())
+
+  poId String
+  po   PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+
+  itemId String
+  item   Item   @relation(fields: [itemId], references: [id])
+
+  quantity   Int
+  unitPrice  Decimal @db.Decimal(15, 2)
+  totalPrice Decimal @db.Decimal(15, 2)
+
+  // For Cetak/Formulir: component to account code mapping
+  accountCode String?
+
+  receivedQty Int @default(0)
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([poId])
+  @@index([itemId])
+  @@map("po_items")
+}
+
+enum POStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  SENT
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CLOSED
+  CANCELLED
+}
+
+// GOODS RECEIVED & THREE-WAY MATCHING
+model GoodsReceivedNote {
+  id        String @id @default(cuid())
+  grnNumber String @unique
+
+  poId String
+  po   PurchaseOrder @relation(fields: [poId], references: [id])
+
+  items GRNItem[]
+
+  receivedById String
+  receivedBy   User   @relation(fields: [receivedById], references: [id])
+
+  qcStatus QCStatus @default(PENDING)
+  qcNotes  String?
+
+  receivedDate DateTime @default(now())
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([grnNumber])
+  @@index([poId])
+  @@map("goods_received_notes")
+}
+
+model GRNItem {
+  id String @id @default(cuid())
+
+  grnId String
+  grn   GoodsReceivedNote @relation(fields: [grnId], references: [id], onDelete: Cascade)
+
+  itemId String
+  item   Item   @relation(fields: [itemId], references: [id])
+
+  orderedQty  Int
+  receivedQty Int
+
+  // For FEFO
+  batchNumber String?
+  expiryDate  DateTime?
+
+  // Quality check
+  acceptedQty  Int     @default(0)
+  rejectedQty  Int     @default(0)
+  damageReason String?
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([grnId])
+  @@index([itemId])
+  @@map("grn_items")
+}
+
+enum QCStatus {
+  PENDING
+  PASS
+  FAIL
+  CONDITIONAL
+}
+
+model Invoice {
+  id            String @id @default(cuid())
+  invoiceNumber String
+
+  poId String
+  po   PurchaseOrder @relation(fields: [poId], references: [id])
+
+  vendorId String
+  vendor   Vendor @relation(fields: [vendorId], references: [id])
+
+  amount      Decimal @db.Decimal(15, 2)
+  taxAmount   Decimal @default(0) @db.Decimal(15, 2)
+  totalAmount Decimal @db.Decimal(15, 2)
+
+  invoiceDate DateTime
+  dueDate     DateTime?
+
+  // Document
+  fileUrl String?
+
+  // Three-way matching
+  matchStatus MatchStatus @default(PENDING)
+  matchedAt   DateTime?
+  matchNotes  String?
+
+  // Payment
+  paymentStatus PaymentStatus @default(UNPAID)
+  paidAmount    Decimal       @default(0) @db.Decimal(15, 2)
+  paidAt        DateTime?
+
+  notes String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([invoiceNumber])
+  @@index([invoiceNumber])
+  @@index([poId])
+  @@index([matchStatus])
+  @@index([paymentStatus])
+  @@map("invoices")
+}
+
+enum MatchStatus {
+  PENDING
+  MATCHED
+  MISMATCH
+  APPROVED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+}
+
+// AUDIT & LOGGING
+model AuditLog {
+  id String @id @default(cuid())
+
+  userId    String?
+  userEmail String?
+
+  action   String // e.g., "CREATE", "UPDATE", "DELETE"
+  entity   String // e.g., "Item", "Stock", "Requisition"
+  entityId String
+
+  oldData Json?
+  newData Json?
+
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("audit_logs")
 }
